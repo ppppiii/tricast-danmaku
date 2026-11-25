@@ -47,7 +47,7 @@
 
       <div class="room-line">
         <label><input id="roomEnBili" type="checkbox" checked>B站</label>
-        <input id="roomValBili" type="text" placeholder="房间号或 live.bilibili.com/...">
+        <input id="roomValBili" type="text" placeholder="房间号(多房间逗号隔开，可加 :备注)">
       </div>
       <div class="room-line">
         <label><input id="roomEnKick" type="checkbox" checked>Kick</label>
@@ -95,6 +95,7 @@
     </div>
 
     <footer class="actions">
+      <button id="mountCurrentTabBtn" type="button" class="primary" hidden>挂载到当前视频页</button>
       <button id="openPlayerPanel" type="button" class="primary">播放器内完整设置</button>
       <button id="resetBtn" type="button">重置</button>
     </footer>
@@ -102,7 +103,7 @@
 
   <p class="hint"><code>Alt+D</code> 弹幕 · <code>Alt+B</code> 设置条 · <code>Alt+L</code> 聊天窗 · <code>Alt+C</code> 发送 · <code>Alt+S</code> 设置</p>
   <div class="ver-bar">
-    <span id="versionLabel">v1.2.3</span>
+    <span id="versionLabel">v1.3.0</span>
     <span id="updateCheckStatus" class="ver-status"></span>
     <button id="checkUpdateBtn" type="button" class="link-btn">检查更新</button>
   </div>

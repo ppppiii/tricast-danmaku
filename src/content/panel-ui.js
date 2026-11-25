@@ -194,7 +194,7 @@
         <div class="tcd-room-row">
           <label class="tcd-room-head"><input id="roomEnBili" type="checkbox" checked><span style="color:var(--bili)">B站</span></label>
           <div class="tcd-room-input-wrap">
-            <input id="roomValBili" type="text" placeholder="B站房间号或 live.bilibili.com/12345">
+            <input id="roomValBili" type="text" placeholder="房间号(多个逗号隔开，可加 :备注，如 545318:主台, 6:解说)">
             <span id="roomStatusBili" class="tcd-room-status">未配置</span>
           </div>
         </div>
@@ -373,6 +373,8 @@
         '为避免双层弹幕重影，建议在抖音播放器底栏关闭原生弹幕开关，只保留本插件的三端融合弹幕。点「配置融合房间」即可填入三端直播间。',
       kick:
         'Kick 原生无画面弹幕；若你同时装了其他 Kick 弹幕扩展或油猴脚本（如 DanMage 等），建议将其关闭以免重影。点「配置融合房间」即可填入三端直播间。',
+      qie:
+        '已挂载到企鹅体育播放器！在「配置融合房间」填入 B 站（支持多个房间，如 545318:主台, 21452505:解说）即可看三端弹幕；若想同时保留企鹅自带弹幕，在设置里关闭「隐藏网页原弹幕」即可。',
     };
     const FEED_MAX_ITEMS = 120;
 

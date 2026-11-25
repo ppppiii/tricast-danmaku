@@ -167,6 +167,49 @@
       }
     });
 
+    $('mountCurrentTabBtn')?.addEventListener('click', async () => {
+      if (!chrome?.tabs?.query || !chrome?.scripting?.executeScript) return;
+      const btn = $('mountCurrentTabBtn');
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id || !/^https?:\/\//i.test(tab.url || '')) return;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '挂载中…';
+      }
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => {
+            window.__TCD_ADHOC_MOUNT__ = true;
+          },
+        });
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: [
+            'src/shared/state.js',
+            'src/content/shadow-ui.js',
+            'src/content/chat-content.js',
+            'src/content/danmaku-layout.js',
+            'src/content/chat-rules.js',
+            'src/content/chat-blocking.js',
+            'src/content/avoidance.js',
+            'src/content/danmaku-actions.js',
+            'src/content/host-mount.js',
+            'src/content/panel-ui.js',
+            'src/content/content-main.js',
+          ],
+        });
+        setTimeout(refreshStatus, 450);
+      } catch {
+        $('tabStatus').textContent = '当前页面不支持注入（如浏览器内置页）';
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '挂载到当前视频页';
+        }
+      }
+    });
+
     $('updateOpenBtn')?.addEventListener('click', () => {
       const url =
         currentUpdate?.releaseUrl || 'https://github.com/ppppiii/tricast-danmaku/releases/latest';
@@ -237,30 +280,65 @@
     }
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab?.url || !/^https:\/\/(?:live\.bilibili\.com|([^/]+\.)?kick\.com|(?:live|www)\.douyin\.com)\//i.test(tab.url)) {
+      const mountBtn = $('mountCurrentTabBtn');
+      const isHttp = Boolean(tab?.url && /^https?:\/\//i.test(tab.url));
+      const isBuiltIn = Boolean(
+        tab?.url &&
+          /^https:\/\/(?:live\.bilibili\.com|([^/]+\.)?kick\.com|(?:live|www)\.douyin\.com|([^/]+\.)?qie\.tv|live\.qq\.com)\//i.test(
+            tab.url,
+          ),
+      );
+      if (mountBtn) mountBtn.hidden = true;
+
+      if (!isHttp) {
         statusEl.className = '';
-        statusEl.textContent = '请打开 B站 / Kick / 抖音 直播间';
+        statusEl.textContent = '请打开直播或视频网页';
         $('openPlayerPanel').disabled = true;
         $('openRoomsPanelBtn').disabled = true;
         return;
       }
-      const res = await chrome.tabs.sendMessage(tab.id, { type: 'tcd:get-status' });
-      if (res?.mounted) {
-        statusEl.className = 'ok';
-        const siteNames = { bilibili: 'B站页', kick: 'Kick页', douyin: '抖音页' };
-        const siteLabel = siteNames[res.siteInfo?.site] || '直播页';
-        statusEl.textContent = `已挂载 (${siteLabel}) · 同屏 ${res.activeBullets} 条`;
-        $('openPlayerPanel').disabled = false;
-        $('openRoomsPanelBtn').disabled = false;
-      } else if (res?.siteInfo && !res.siteInfo.room) {
-        statusEl.className = '';
-        statusEl.textContent = '请进入 B站 / Kick / 抖音 直播间';
-        $('openPlayerPanel').disabled = true;
-        $('openRoomsPanelBtn').disabled = true;
-      } else {
+
+      try {
+        const res = await chrome.tabs.sendMessage(tab.id, { type: 'tcd:get-status' });
+        if (res?.mounted) {
+          statusEl.className = 'ok';
+          const siteNames = {
+            bilibili: 'B站页',
+            kick: 'Kick页',
+            douyin: '抖音页',
+            qie: '企鹅体育',
+            generic: '视频页',
+          };
+          const siteLabel = siteNames[res.siteInfo?.site] || '视频页';
+          statusEl.textContent = `已挂载 (${siteLabel}) · 同屏 ${res.activeBullets} 条`;
+          $('openPlayerPanel').disabled = false;
+          $('openRoomsPanelBtn').disabled = false;
+          return;
+        }
+        if (res?.siteInfo && !res.siteInfo.room) {
+          statusEl.className = '';
+          statusEl.textContent = '请进入直播间或视频播放页';
+          $('openPlayerPanel').disabled = true;
+          $('openRoomsPanelBtn').disabled = true;
+          return;
+        }
         statusEl.className = '';
         statusEl.textContent = '等待播放器加载…';
+        return;
+      } catch {
+        if (!isBuiltIn) {
+          statusEl.className = '';
+          statusEl.textContent = '可点击下方按钮挂载到当前视频页';
+          $('openPlayerPanel').disabled = true;
+          $('openRoomsPanelBtn').disabled = true;
+          if (mountBtn) mountBtn.hidden = false;
+          return;
+        }
       }
+      statusEl.className = '';
+      statusEl.textContent = '刷新直播页后生效';
+      $('openPlayerPanel').disabled = true;
+      $('openRoomsPanelBtn').disabled = true;
     } catch {
       statusEl.className = '';
       statusEl.textContent = '刷新直播页后生效';

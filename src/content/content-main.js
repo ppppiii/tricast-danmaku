@@ -3,12 +3,16 @@
 
   if (location.hash === '#tcd-bg-send') return;
   if (document.documentElement.hasAttribute('data-tcd-running')) return;
-  document.documentElement.setAttribute('data-tcd-running', '1.2.3');
+  document.documentElement.setAttribute('data-tcd-running', '1.3.0');
 
   const TCD = globalThis.__TCD__;
   if (!TCD) return;
 
+  const ALLOW_GENERIC_MOUNT = Boolean(globalThis.__TCD_ADHOC_MOUNT__);
   const SUPPORTED_SITES = ['bilibili', 'kick', 'douyin'];
+  const HOST_SITES = ALLOW_GENERIC_MOUNT
+    ? ['bilibili', 'kick', 'douyin', 'qie', 'generic']
+    : ['bilibili', 'kick', 'douyin', 'qie'];
   const PLAT_LABELS = { bilibili: 'B站', kick: 'Kick', douyin: '抖音' };
 
   const store = TCD.state.createStore();
@@ -65,14 +69,19 @@
     panelUi?.setSendTarget(info.site);
   }
 
-  async function sendToPlatform({ platform, text }) {
+  async function sendToPlatform({ platform, text, room = '' }) {
     const clean = String(text || '').trim();
     if (!clean) return { ok: false, error: '弹幕内容为空' };
 
-    const targetPlat = platform || hostMount.getSiteInfo().site || 'bilibili';
     const siteInfo = hostMount.getSiteInfo();
+    const fallbackPlat = SUPPORTED_SITES.includes(siteInfo.site) ? siteInfo.site : 'bilibili';
+    const targetPlat = platform || fallbackPlat;
+    const defaultBiliRoom = TCD.state.parseBiliRoomEntries?.(rooms.bilibili?.room)?.[0]?.room || '';
     const targetRoom =
-      rooms[targetPlat]?.room || (siteInfo.site === targetPlat ? siteInfo.room : '');
+      room ||
+      (targetPlat === 'bilibili'
+        ? defaultBiliRoom || (siteInfo.site === 'bilibili' ? siteInfo.room : '')
+        : rooms[targetPlat]?.room || (siteInfo.site === targetPlat ? siteInfo.room : ''));
 
     if (!targetRoom) {
       return { ok: false, error: `尚未配置 ${targetPlat} 直播间号，请先在「融合房间」填写` };
@@ -106,7 +115,7 @@
 
   async function dismissCurrentSiteTip() {
     const { site } = hostMount.getSiteInfo();
-    if (!SUPPORTED_SITES.includes(site)) return;
+    if (!['bilibili', 'kick', 'douyin', 'qie'].includes(site)) return;
     const prev = await TCD.state.readData(TCD.state.STORAGE_KEYS.tips, {});
     const dismissedSites = {
       ...(prev && typeof prev.dismissedSites === 'object' ? prev.dismissedSites : {}),
@@ -117,7 +126,7 @@
 
   async function maybeShowSiteTip() {
     const { site, room } = hostMount.getSiteInfo();
-    if (!SUPPORTED_SITES.includes(site) || !room || !panelUi) return;
+    if (!['bilibili', 'kick', 'douyin', 'qie'].includes(site) || !room || !panelUi) return;
     const tips = await TCD.state.readData(TCD.state.STORAGE_KEYS.tips, {});
     if (tips?.dismissedSites?.[site]) return;
     panelUi.showOnboardingTip(site);
@@ -171,6 +180,7 @@
       onRepeat: async (msg) => {
         const res = await sendToPlatform({
           platform: msg.platform,
+          room: msg.roomId || '',
           text: msg.sendText || msg.text,
         });
         if (!res?.ok) {
@@ -205,6 +215,7 @@
       onRepeatFeed: async (msg) => {
         const res = await sendToPlatform({
           platform: msg.platform,
+          room: msg.roomId || '',
           text: msg.sendText || msg.text,
         });
         if (res?.ok) {
@@ -384,7 +395,7 @@
       return;
     }
     const info = hostMount.getSiteInfo();
-    if (SUPPORTED_SITES.includes(info.site) && info.room) {
+    if (HOST_SITES.includes(info.site) && info.room) {
       connectHub();
     } else {
       disconnectHub();
@@ -451,6 +462,7 @@
   const hostMount = TCD.hostMount.createHostMount({
     doc: document,
     win: window,
+    allowGeneric: ALLOW_GENERIC_MOUNT,
     onShadowReady,
     onBeforeRelocate: () => danmakuLayout?.snapshotAnimations() || null,
     onAfterRelocate: (snaps) => {

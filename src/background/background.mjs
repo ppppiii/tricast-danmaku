@@ -76,6 +76,75 @@ const streamState = {
   kick: { sig: '', runner: null, status: { platform: 'kick', room: '', state: 'idle', text: '未启用' } },
   douyin: { sig: '', runner: null, status: { platform: 'douyin', room: '', state: 'idle', text: '未启用' } },
 };
+const biliRunners = new Map(); // roomId -> { runner, label, status }
+
+function extractSingleBiliRoomId(raw) {
+  const str = String(raw || '').trim();
+  if (!str) return '';
+  if (/^\d+$/.test(str)) {
+    const n = Number(str);
+    return Number.isSafeInteger(n) && n > 0 ? String(n) : '';
+  }
+  try {
+    const u = new URL(/^https?:\/\//i.test(str) ? str : 'https://' + str);
+    if (!/(^|\.)bilibili\.com$/i.test(u.hostname)) return '';
+    const parts = u.pathname.split('/').filter(Boolean);
+    const seg = (parts[0] === 'blanc' ? parts[1] : parts[0]) || '';
+    return /^\d+$/.test(seg) && Number(seg) > 0 ? String(Number(seg)) : '';
+  } catch {
+    return '';
+  }
+}
+
+function parseBiliRoomEntries(raw) {
+  const str = String(raw || '').trim();
+  if (!str) return [];
+  const tokens = str
+    .split(/[,，;；\r\n]+|\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const out = [];
+  const seen = new Set();
+  for (const tok of tokens) {
+    let roomPart = tok;
+    let label = '';
+    const schemeIdx = /^https?:\/\//i.test(tok) ? tok.indexOf('://') + 3 : 0;
+    const tail = tok.slice(schemeIdx);
+    const sepRe = tail.includes('?') ? /[:：]([^:：/?&=]+)$/ : /[:：=]([^:：=/]+)$/;
+    const sepMatch = sepRe.exec(tail);
+    if (sepMatch) {
+      const candRoom = extractSingleBiliRoomId(tok.slice(0, schemeIdx + sepMatch.index));
+      if (candRoom) {
+        roomPart = candRoom;
+        label = sepMatch[1].trim().slice(0, 10);
+      }
+    }
+    const room = extractSingleBiliRoomId(roomPart);
+    if (!room || seen.has(room)) continue;
+    seen.add(room);
+    out.push({ room, label });
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
+function updateAggregatedBiliStatus() {
+  const entries = Array.from(biliRunners.values());
+  if (!entries.length) return;
+  if (entries.length === 1) {
+    handleStreamStatus(entries[0].status);
+    return;
+  }
+  const connected = entries.filter((e) => e.status?.state === 'connected').length;
+  const connecting = entries.filter((e) => ['connecting', 'reconnecting'].includes(e.status?.state)).length;
+  const state = connected > 0 ? 'connected' : connecting > 0 ? 'connecting' : 'error';
+  handleStreamStatus({
+    platform: 'bilibili',
+    room: Array.from(biliRunners.keys()).join(','),
+    state,
+    text: `已连接 ${connected}/${entries.length} 个 B站房间`,
+  });
+}
 
 const normSendText = (s) =>
   String(s || '')
@@ -197,7 +266,68 @@ function handleStreamStatus(st) {
 
 function syncStreams(forceRestart = false) {
   const hasClients = ports.size > 0;
-  for (const platform of ['bilibili', 'kick', 'douyin']) {
+
+  // 1. Bilibili supports 1..5 concurrent rooms with optional per-room badge labels (e.g. 545318:主台, 21452505:解说)
+  {
+    const cfg = currentRooms.bilibili || { enabled: false, room: '' };
+    const entries = parseBiliRoomEntries(cfg.room);
+    const active = extensionEnabled && hasClients && Boolean(cfg.enabled) && entries.length > 0;
+    const nextSig = active ? entries.map((e) => `${e.room}:${e.label}`).join('|') : '';
+
+    if (forceRestart || streamState.bilibili.sig !== nextSig) {
+      const targetMap = new Map(active ? entries.map((e) => [e.room, e.label]) : []);
+      for (const [rid, item] of Array.from(biliRunners.entries())) {
+        if (forceRestart || !targetMap.has(rid)) {
+          item.runner?.stop();
+          biliRunners.delete(rid);
+        } else {
+          item.label = targetMap.get(rid) || '';
+        }
+      }
+      streamState.bilibili.sig = nextSig;
+
+      if (!active) {
+        handleStreamStatus({
+          platform: 'bilibili',
+          room: cfg.room || '',
+          state: 'idle',
+          text: !extensionEnabled ? '插件已关闭' : entries.length ? '已暂停' : '未配置',
+        });
+      } else {
+        for (const { room: rid, label } of entries) {
+          if (biliRunners.has(rid)) continue;
+          const slot = {
+            runner: null,
+            label,
+            status: { platform: 'bilibili', room: rid, state: 'connecting', text: '正在连接 B 站弹幕…' },
+          };
+          slot.runner = bili.createStream({
+            roomInput: rid,
+            onEvent: (ev) => {
+              if (ev?.kind === 'danmaku' && ev.message) {
+                ev.message.roomId = rid;
+                if (slot.label) ev.message.roomLabel = slot.label;
+              } else if (ev?.kind === 'superchat' && ev.superchat) {
+                ev.superchat.roomId = rid;
+                if (slot.label) ev.superchat.roomLabel = slot.label;
+              }
+              handleStreamEvent(ev);
+            },
+            onStatus: (st) => {
+              slot.status = { ...st, room: rid };
+              updateAggregatedBiliStatus();
+            },
+          });
+          biliRunners.set(rid, slot);
+          slot.runner.start();
+        }
+        updateAggregatedBiliStatus();
+      }
+    }
+  }
+
+  // 2. Kick & Douyin single-room streams
+  for (const platform of ['kick', 'douyin']) {
     const entry = streamState[platform];
     const cfg = currentRooms[platform] || { enabled: false, room: '' };
     const active = extensionEnabled && hasClients && Boolean(cfg.enabled) && Boolean(cfg.room);
@@ -218,13 +348,7 @@ function syncStreams(forceRestart = false) {
         });
         continue;
       }
-      if (platform === 'bilibili') {
-        entry.runner = bili.createStream({
-          roomInput: cfg.room,
-          onEvent: handleStreamEvent,
-          onStatus: handleStreamStatus,
-        });
-      } else if (platform === 'kick') {
+      if (platform === 'kick') {
         entry.runner = kick.createStream({
           slug: cfg.room,
           onEvent: handleStreamEvent,
@@ -447,7 +571,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'tcd:send-chat': {
         const platform = msg.platform;
         const text = String(msg.text || '').trim();
-        const room = msg.room || currentRooms[platform]?.room || '';
+        const defaultBiliRoom = parseBiliRoomEntries(currentRooms.bilibili?.room)[0]?.room || '';
+        const room =
+          platform === 'bilibili'
+            ? extractSingleBiliRoomId(msg.room) || defaultBiliRoom
+            : msg.room || currentRooms[platform]?.room || '';
         if (!room) return { ok: false, error: `尚未配置 ${platform} 直播间号` };
         rememberSelfSent(platform, text);
 

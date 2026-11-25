@@ -488,3 +488,46 @@ test('update-checker compares semver, caches checks, and respects dismissed vers
   assert.equal(dismissed.hasUpdate, true);
   assert.equal(dismissed.shouldNotify, false);
 });
+
+test('v1.3.0 supports multi-room Bilibili with custom badge labels, qie.tv host, and generic ad-hoc mount', () => {
+  const entries = state.parseBiliRoomEntries(
+    '545318:主台, https://live.bilibili.com/21452505=解说, 6, 545318:重复忽略',
+  );
+  assert.deepEqual(entries, [
+    { room: '545318', label: '主台' },
+    { room: '21452505', label: '解说' },
+    { room: '6', label: '' },
+  ]);
+  assert.equal(
+    state.normalizeRoomInput('bilibili', '545318:主台, 21452505=解说, 6'),
+    '545318:主台, 21452505:解说, 6',
+  );
+
+  // Badge renders pure "B" without roomLabel and "B·主台" with roomLabel
+  const doc = makeFakeDoc();
+  const bPlain = doc.createElement('span');
+  append(bPlain, { platform: 'bilibili', text: 'hello' }, {});
+  assert.equal(bPlain.children[0].textContent, 'B');
+
+  const bLabeled = doc.createElement('span');
+  append(bLabeled, { platform: 'bilibili', roomLabel: '主台', text: 'hello' }, {});
+  assert.equal(bLabeled.children[0].textContent, 'B·主台');
+
+  // qie.tv & live.qq.com host detection + generic ad-hoc mount
+  assert.deepEqual(
+    hostMount.detectHostSite(new URL('https://www.qie.tv/10193696')),
+    { site: 'qie', room: '10193696' },
+  );
+  assert.deepEqual(
+    hostMount.detectHostSite(new URL('https://live.qq.com/10193696')),
+    { site: 'qie', room: '10193696' },
+  );
+  assert.deepEqual(
+    hostMount.detectHostSite(new URL('https://www.youtube.com/watch?v=123'), false),
+    { site: 'generic', room: '' },
+  );
+  assert.deepEqual(
+    hostMount.detectHostSite(new URL('https://www.youtube.com/watch?v=123'), true),
+    { site: 'generic', room: 'www.youtube.com' },
+  );
+});

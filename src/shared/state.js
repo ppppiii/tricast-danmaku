@@ -127,24 +127,64 @@
     }
   }
 
+  function extractSingleBiliRoomId(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    if (/^\d+$/.test(str)) {
+      const n = Number(str);
+      return Number.isSafeInteger(n) && n > 0 ? String(n) : '';
+    }
+    try {
+      const u = new URL(/^https?:\/\//i.test(str) ? str : 'https://' + str);
+      if (!/(^|\.)bilibili\.com$/i.test(u.hostname)) return '';
+      const parts = u.pathname.split('/').filter(Boolean);
+      const seg = (parts[0] === 'blanc' ? parts[1] : parts[0]) || '';
+      return /^\d+$/.test(seg) && Number(seg) > 0 ? String(Number(seg)) : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function parseBiliRoomEntries(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return [];
+    const tokens = str
+      .split(/[,，;；\r\n]+|\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const out = [];
+    const seen = new Set();
+    for (const tok of tokens) {
+      let roomPart = tok;
+      let label = '';
+      // Split optional :备注 / ：备注 / =备注 while preserving https:// scheme and ?query=val params
+      const schemeIdx = /^https?:\/\//i.test(tok) ? tok.indexOf('://') + 3 : 0;
+      const tail = tok.slice(schemeIdx);
+      const sepRe = tail.includes('?') ? /[:：]([^:：/?&=]+)$/ : /[:：=]([^:：=/]+)$/;
+      const sepMatch = sepRe.exec(tail);
+      if (sepMatch) {
+        const candRoom = extractSingleBiliRoomId(tok.slice(0, schemeIdx + sepMatch.index));
+        if (candRoom) {
+          roomPart = candRoom;
+          label = sepMatch[1].trim().slice(0, 10);
+        }
+      }
+      const room = extractSingleBiliRoomId(roomPart);
+      if (!room || seen.has(room)) continue;
+      seen.add(room);
+      out.push({ room, label });
+      if (out.length >= 5) break;
+    }
+    return out;
+  }
+
   function normalizeRoomInput(platform, raw) {
     const str = String(raw || '').trim();
     if (!str) return '';
 
     if (platform === 'bilibili') {
-      if (/^\d+$/.test(str)) {
-        const n = Number(str);
-        return Number.isSafeInteger(n) && n > 0 ? String(n) : '';
-      }
-      try {
-        const u = new URL(/^https?:\/\//i.test(str) ? str : 'https://' + str);
-        if (!/(^|\.)bilibili\.com$/i.test(u.hostname)) return '';
-        const parts = u.pathname.split('/').filter(Boolean);
-        const seg = (parts[0] === 'blanc' ? parts[1] : parts[0]) || '';
-        return /^\d+$/.test(seg) && Number(seg) > 0 ? String(Number(seg)) : '';
-      } catch {
-        return '';
-      }
+      const entries = parseBiliRoomEntries(str);
+      return entries.map((e) => (e.label ? `${e.room}:${e.label}` : e.room)).join(', ');
     }
 
     if (platform === 'kick') {
@@ -222,9 +262,13 @@
     try {
       const u = new URL(urlStr);
       if (u.hostname === 'live.bilibili.com') {
-        const rid = normalizeRoomInput('bilibili', u.href);
+        const rid = extractSingleBiliRoomId(u.href);
         if (!rid) return null;
-        return roomsData.presets.find((p) => p.bilibili && p.bilibili === rid) || null;
+        return (
+          roomsData.presets.find((p) =>
+            parseBiliRoomEntries(p.bilibili).some((e) => e.room === rid),
+          ) || null
+        );
       }
       if (u.hostname === 'kick.com' || u.hostname.endsWith('.kick.com')) {
         const slug = normalizeRoomInput('kick', u.href);
@@ -470,6 +514,7 @@
     DEFAULT_ROOMS,
     clamp,
     extractDouyinWebRid,
+    parseBiliRoomEntries,
     normalizeRoomInput,
     sanitizeRooms,
     matchPresetForUrl,

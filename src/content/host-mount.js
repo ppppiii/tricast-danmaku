@@ -13,6 +13,7 @@
   const WEBFS_ATTR = 'data-tcd-webfs';
   const HIDE_BILI_ATTR = 'data-tcd-hide-bili-dm';
   const HIDE_DOUYIN_ATTR = 'data-tcd-hide-douyin-dm';
+  const HIDE_QIE_ATTR = 'data-tcd-hide-qie-dm';
   const WEBFS_LOCK_CLASS = 'tcd-webfs-lock';
   const STYLE_ID = 'tcd-page-host-style';
 
@@ -31,7 +32,7 @@
     '.video-player',
   ];
 
-  function detectHostSite(loc = typeof location !== 'undefined' ? location : null) {
+  function detectHostSite(loc = typeof location !== 'undefined' ? location : null, allowGeneric = false) {
     const host = String(loc?.hostname || '').toLowerCase();
     const path = String(loc?.pathname || '');
     if (host === 'live.bilibili.com') {
@@ -45,6 +46,15 @@
     if (host === 'live.douyin.com' || host === 'douyin.com' || host.endsWith('.douyin.com')) {
       const room = stateMod?.normalizeRoomInput?.('douyin', loc?.href || `https://${host}${path}`) || '';
       return { site: 'douyin', room };
+    }
+    if (host === 'qie.tv' || host.endsWith('.qie.tv') || host === 'live.qq.com') {
+      const parts = path.split('/').filter(Boolean);
+      const seg = parts[0] || '';
+      const room = /^\d{4,16}$/.test(seg) ? seg : '';
+      return { site: 'qie', room };
+    }
+    if (allowGeneric && /^https?:$/i.test(String(loc?.protocol || ''))) {
+      return { site: 'generic', room: host || 'adhoc' };
     }
     return { site: 'generic', room: '' };
   }
@@ -104,7 +114,10 @@ html[${HIDE_BILI_ATTR}="1"] .web-player-danmaku,
 html[${HIDE_BILI_ATTR}="1"] .danmaku-item-container,
 html[${HIDE_DOUYIN_ATTR}="1"] xg-danmu,
 html[${HIDE_DOUYIN_ATTR}="1"] .xgplayer-danmu,
-html[${HIDE_DOUYIN_ATTR}="1"] .douyin-player-danmu {
+html[${HIDE_DOUYIN_ATTR}="1"] .douyin-player-danmu,
+html[${HIDE_QIE_ATTR}="1"] [class*="barrage" i]:not(#tcd-host):not([class*="switch" i]):not([class*="btn" i]):not([class*="input" i]),
+html[${HIDE_QIE_ATTR}="1"] [class*="danmu" i]:not(#tcd-host):not([class*="switch" i]):not([class*="btn" i]):not([class*="input" i]),
+html[${HIDE_QIE_ATTR}="1"] [class*="danmaku" i]:not(#tcd-host):not([class*="switch" i]):not([class*="btn" i]):not([class*="input" i]) {
   opacity: 0 !important;
   pointer-events: none !important;
 }
@@ -396,6 +409,7 @@ html[${HIDE_DOUYIN_ATTR}="1"] .douyin-player-danmu {
       onVideoPlayChange = () => {},
       onWebFullscreenChange = () => {},
       onRouteChange = () => {},
+      allowGeneric = false,
     } = options;
 
     let host = null;
@@ -452,8 +466,9 @@ html[${HIDE_DOUYIN_ATTR}="1"] .douyin-player-danmu {
       if (!doc?.documentElement) return;
       doc.documentElement.removeAttribute(HIDE_BILI_ATTR);
       doc.documentElement.removeAttribute(HIDE_DOUYIN_ATTR);
+      doc.documentElement.removeAttribute(HIDE_QIE_ATTR);
       if (!enabled || !suppressPref) return;
-      const { site, room } = detectHostSite(win?.location);
+      const { site, room } = detectHostSite(win?.location, allowGeneric);
       if (!room) return;
       if (site === 'bilibili') {
         ensurePageStyle(doc);
@@ -461,6 +476,9 @@ html[${HIDE_DOUYIN_ATTR}="1"] .douyin-player-danmu {
       } else if (site === 'douyin') {
         ensurePageStyle(doc);
         doc.documentElement.setAttribute(HIDE_DOUYIN_ATTR, '1');
+      } else if (site === 'qie') {
+        ensurePageStyle(doc);
+        doc.documentElement.setAttribute(HIDE_QIE_ATTR, '1');
       }
     }
 
@@ -555,6 +573,7 @@ html[${HIDE_DOUYIN_ATTR}="1"] .douyin-player-danmu {
       if (webFullscreen) setWebFullscreen(false);
       doc?.documentElement?.removeAttribute(HIDE_BILI_ATTR);
       doc?.documentElement?.removeAttribute(HIDE_DOUYIN_ATTR);
+      doc?.documentElement?.removeAttribute(HIDE_QIE_ATTR);
       if (resizeObserver) {
         resizeObserver.disconnect();
         resizeObserver = null;
@@ -575,7 +594,7 @@ html[${HIDE_DOUYIN_ATTR}="1"] .douyin-player-danmu {
 
     function syncMount() {
       if (!doc) return false;
-      const siteInfo = detectHostSite(win?.location);
+      const siteInfo = detectHostSite(win?.location, allowGeneric);
       if (win?.location?.href && win.location.href !== lastHref) {
         lastHref = win.location.href;
         onRouteChange(siteInfo);
@@ -665,7 +684,7 @@ html[${HIDE_DOUYIN_ATTR}="1"] .douyin-player-danmu {
       isWebFullscreen: () => webFullscreen,
       getShadowRoot: () => shadowRoot,
       getHost: () => host,
-      getSiteInfo: () => detectHostSite(win?.location),
+      getSiteInfo: () => detectHostSite(win?.location, allowGeneric),
     };
   }
 

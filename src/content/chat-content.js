@@ -64,8 +64,9 @@
     const badge = doc.createElement('span');
     badge.className = 'platform-badge';
     badge.dataset.plat = plat;
-    badge.textContent = PLATFORM_LABELS[plat];
-    badge.title = PLATFORM_NAMES[plat] || plat;
+    const roomLabel = String(message?.roomLabel || '').trim().slice(0, 10);
+    badge.textContent = roomLabel ? `${PLATFORM_LABELS[plat]}·${roomLabel}` : PLATFORM_LABELS[plat];
+    badge.title = roomLabel ? `${PLATFORM_NAMES[plat] || plat} · ${roomLabel}` : PLATFORM_NAMES[plat] || plat;
     parent.appendChild(badge);
 
     if (settings.showUsername && message?.user) {
